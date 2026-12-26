@@ -146,16 +146,60 @@ operations
     -- === OBJ 3 & OBJ 4 OPERATIONS END                                      ===
     -- =========================================================================
 
+        -- =========================================================================
+    -- === OBJ 5 OPERATIONS START (DAMIA)                                    ===
     -- =========================================================================
-    -- === OBJ 5 OPERATIONS START (Member 5: Sequential Milestone Approval)  ===
-    -- =========================================================================
-    -- Member 5: Implement approveProposal (sets approvalStatus to <Approved>
-    --           or <Rejected>) and submitFinalReport (requires Proposal
-    --           approvalStatus = <Approved>, leader check, similarity <= 30,
-    --           daysLate <= 7).
+    
+    -- Obj 5: Operation for an instructor to approve or reject a submitted proposal.
+    -- Updates the proposal's approval status in the submissions map.
+    public approveProposal(gId : GroupId, status : ApprovalStatus) ==
+        submissions(mk_SubmissionKey(gId, <Proposal>)) := mu(
+            submissions(mk_SubmissionKey(gId, <Proposal>)),
+            approvalStatus |-> status
+        )
+    pre mk_SubmissionKey(gId, <Proposal>) in set dom submissions and
+        status <> <Pending> -- The status change must be definitive (Approved or Rejected)
+    post let sKey = mk_SubmissionKey(gId, <Proposal>) in
+            submissions(sKey).approvalStatus = status and
+            dom submissions = dom submissions~ and
+            {sKey} <-: submissions = {sKey} <-: submissions~;
+
+    -- Obj 5: Gated operation for submitting the Final Report.
+    -- Restricts submission to group leaders, requires an approved proposal and checks thresholds.
+    public submitFinalReport(gId : GroupId, callerId : StudentId, sim : Similarity, lateDays : nat) ==
+        submissions := submissions munion {mk_SubmissionKey(gId, <FinalReport>) |-> 
+            mk_Submission(
+                <FinalReport>,
+                <Submitted>,
+                <Pending>, -- Submitted report starts off with Pending approval status
+                sim,
+                lateDays,
+                nil,       -- Not graded yet
+                nil        -- Not graded yet
+            )}
+    pre gId in set dom groups and
+        groups(gId).leader = callerId and                       -- Enforce leader-only control
+        mk_SubmissionKey(gId, <Proposal>) in set dom submissions and
+        submissions(mk_SubmissionKey(gId, <Proposal>)).approvalStatus = <Approved> and -- The Crucial Gate!
+        sim <= MAX_SIMILARITY and                               -- Enforce max similarity limit (30)
+        lateDays <= MAX_LATE_DAYS and                           -- Enforce max allowed late days (7)
+        mk_SubmissionKey(gId, <FinalReport>) not in set dom submissions -- Prevent duplicate submissions
+    post let sKey = mk_SubmissionKey(gId, <FinalReport>) in
+            sKey in set dom submissions and
+            submissions(sKey).milestone = <FinalReport> and
+            submissions(sKey).submissionStatus = <Submitted> and
+            submissions(sKey).approvalStatus = <Pending> and
+            submissions(sKey).similarity = sim and
+            submissions(sKey).daysLate = lateDays and
+            submissions(sKey).rawMark = nil and
+            submissions(sKey).finalMark = nil and
+            dom submissions = dom submissions~ union {sKey} and
+            {sKey} <-: submissions = submissions~;
+
     -- =========================================================================
     -- === OBJ 5 OPERATIONS END                                              ===
     -- =========================================================================
+
 
     -- =========================================================================
     -- === OBJ 6 & OBJ 7 OPERATIONS START (Member 6 & Member 7: Grading)     ===
