@@ -1,0 +1,7 @@
+# VDM++ Toolbox Lite v8.0 temporary/project files
+*.opt
+*.prj
+*.log
+*.bak
+.DS_Store
+Thumbs.db
