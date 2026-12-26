@@ -89,10 +89,21 @@ functions
         exists gId in set dom gMap & sId in set gMap(gId).members;
 
     -- =========================================================================
-    -- === OBJ 3 FUNCTION START (Member 3: Leader-Exclusive Control)         ===
+    -- === OBJ 3 FUNCTION START (Shafifi - Leader-Exclusive Control)         ===
     -- =========================================================================
-    -- Member 3: Add pure helper function (e.g., isGroupLeader) to verify
-    --           that callerId = gMap(gId).leader.
+    -- Obj 3: Leader authorisation check, shared by every submission operation.
+    --   Returns true ONLY when:
+    --     (a) gId is a registered group (gId in set dom gMap), AND
+    --     (b) callerId is that group's one designated leader.
+    --   So it returns false for:
+    --     - a regular member of the group (in members, but not the leader)
+    --     - an external student (not in the group at all)
+    --     - a group that is not registered
+    --   The dom check comes first, so gMap(gId) is never applied to an
+    --   unknown group (the function is total and safe to use in any pre).
+    public isGroupLeader : StudentId * GroupId * map GroupId to Group -> bool
+    isGroupLeader(callerId, gId, gMap) ==
+        gId in set dom gMap and gMap(gId).leader = callerId;
     -- =========================================================================
     -- === OBJ 3 FUNCTION END                                                ===
     -- =========================================================================
@@ -186,7 +197,25 @@ operations
     -- =========================================================================
     -- === OBJ 3 & OBJ 4 OPERATIONS START (Member 3 & Member 4: Proposal)    ===
     -- =========================================================================
-    -- Member 3 (Obj 3): Enforce leader-only precondition (callerId = leader).
+    -- Obj 3 (Shafifi): Leader-only rule for ALL submission operations.
+    --   Every operation that uploads or overwrites a group submission
+    --   (submitProposal, submitFinalReport) takes a callerId parameter and
+    --   MUST start its pre condition with:
+    --       pre isGroupLeader(callerId, gId, groups) and ...
+    --   If the caller is not the leader, the pre condition is false and the
+    --   operation cannot run, so regular members and external students can
+    --   never upload or overwrite group files.
+
+    -- Obj 3: Query operation to check a caller's submission rights directly
+    --   in the VDM++ Toolbox interpreter, e.g.
+    --       print hub.checkLeaderAccess(mk_token("S1"), mk_token("G1"))
+    --   true  = caller is the leader of a registered group (may submit)
+    --   false = regular member, external student or unknown group (blocked)
+    public checkLeaderAccess : StudentId * GroupId ==> bool
+    checkLeaderAccess(callerId, gId) ==
+        return isGroupLeader(callerId, gId, groups)
+    post RESULT = isGroupLeader(callerId, gId, groups);
+
     -- Member 4 (Obj 4): Implement submitProposal enforcing similarity <= MAX_SIMILARITY
     --                   and daysLate <= MAX_LATE_DAYS (coordinate with Obj 6).
     -- =========================================================================
