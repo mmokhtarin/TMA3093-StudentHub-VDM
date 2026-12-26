@@ -66,8 +66,15 @@ instance variables
     -- =========================================================================
     -- === OBJ 2 INVARIANT START (Member 2: Group Size 4..7 & Leader Valid)  ===
     -- =========================================================================
-    -- Member 2: Add invariant enforcing MIN_GROUP_SIZE <= card members <= MAX_GROUP_SIZE
-    --           and leader in set members for all gId in set dom groups.
+    --Obj 2a: Every registered group must have between MIN_GROUP_SIZE (4) and
+    --        MAX_GROUP_SIZE (7) members inclusive.
+    --Obj 2b: The designated leader must be a current member of the group.
+    --        Since the Group record stores a single StudentId for 'leader',
+    --        this guarantees exactly one current member is the group leader.
+    inv forall gId in set dom groups &
+            card groups(gId).members >= MIN_GROUP_SIZE and
+            card groups(gId).members <= MAX_GROUP_SIZE and
+            groups(gId).leader in set groups(gId).members;
     -- =========================================================================
     -- === OBJ 2 INVARIANT END                                               ===
     -- =========================================================================
@@ -130,8 +137,48 @@ operations
     -- =========================================================================
     -- === OBJ 2 OPERATIONS START (Member 2: Group Size & Leader Validity)   ===
     -- =========================================================================
-    -- Member 2: Implement createGroup, addMember, and removeMember with
-    --           explicit pre/post conditions (use isInAnyGroup for Obj 1).
+    -- Obj 2: Register a new group while enforcing size (4..7), valid leader
+    --        membership, and Obj 1 enrolment/disjointness rules.
+    public createGroup : GroupId * set of StudentId * StudentId ==> ()
+    createGroup(gId, members, leader) ==
+        groups := groups munion {gId |-> mk_Group(members, leader)}
+    pre gId not in set dom groups and
+        card members >= MIN_GROUP_SIZE and
+        card members <= MAX_GROUP_SIZE and
+        leader in set members and
+        members subset enrolledStudents and
+        forall sId in set members & not isInAnyGroup(sId, groups)
+    post groups = groups~ munion {gId |-> mk_Group(members, leader)};
+
+    -- Obj 2: Add an enrolled, unassigned student to an existing group without
+    --        exceeding MAX_GROUP_SIZE (7).
+    public addMember : GroupId * StudentId ==> ()
+    addMember(gId, sId) ==
+        groups(gId) := mu(groups(gId),
+            members |-> groups(gId).members union {sId})
+    pre gId in set dom groups and
+        sId in set enrolledStudents and
+        not isInAnyGroup(sId, groups) and
+        card groups(gId).members < MAX_GROUP_SIZE
+    post groups(gId).members = groups~(gId).members union {sId} and
+         groups(gId).leader = groups~(gId).leader and
+         dom groups = dom groups~ and
+         {gId} <-: groups = {gId} <-: groups~;
+
+    -- Obj 2: Remove a non-leader member from an existing group while ensuring
+    --        the group does not drop below MIN_GROUP_SIZE (4).
+    public removeMember : GroupId * StudentId ==> ()
+    removeMember(gId, sId) ==
+        groups(gId) := mu(groups(gId),
+            members |-> groups(gId).members \ {sId})
+    pre gId in set dom groups and
+        sId in set groups(gId).members and
+        sId <> groups(gId).leader and
+        card groups(gId).members > MIN_GROUP_SIZE
+    post groups(gId).members = groups~(gId).members \ {sId} and
+         groups(gId).leader = groups~(gId).leader and
+         dom groups = dom groups~ and
+         {gId} <-: groups = {gId} <-: groups~;
     -- =========================================================================
     -- === OBJ 2 OPERATIONS END                                              ===
     -- =========================================================================
