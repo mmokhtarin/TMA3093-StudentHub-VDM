@@ -164,6 +164,43 @@ operations
     -- Member 7 (Obj 7): Implement recordGrade (requires submissionStatus = <Submitted>,
     --                   stores rawMark & finalMark in 0..100) + query operations
     --                   (getGroupDetails, getSubmissionMark).
+
+instance variables
+    -- Obj 7 
+    inv forall k in set dom submissions &
+            (submissions(k).rawMark = nil <=> submissions(k).finalMark = nil) and
+            (submissions(k).finalMark <> nil =>
+                submissions(k).submissionStatus = <Submitted> and
+                submissions(k).finalMark <= submissions(k).rawMark);
+
+operations
+    public recordGrade : GroupId * MilestoneType * Mark ==> ()
+    recordGrade(gId, mType, raw) ==
+        let sKey = mk_SubmissionKey(gId, mType) in
+            submissions(sKey) := mu(submissions(sKey),
+                rawMark   |-> raw,
+                finalMark |-> calcFinalMark(raw, submissions(sKey).daysLate))
+    pre mk_SubmissionKey(gId, mType) in set dom submissions and
+        submissions(mk_SubmissionKey(gId, mType)).submissionStatus = <Submitted> and
+        submissions(mk_SubmissionKey(gId, mType)).daysLate <= MAX_LATE_DAYS
+    post let sKey = mk_SubmissionKey(gId, mType) in
+            submissions(sKey).rawMark = raw and
+            submissions(sKey).finalMark = calcFinalMark(raw, submissions(sKey).daysLate) and
+            dom submissions = dom submissions~ and
+            {sKey} <-: submissions = {sKey} <-: submissions~;
+
+    -- Group detail
+    public getGroupDetails : GroupId ==> Group
+    getGroupDetails(gId) ==
+        return groups(gId)
+    pre gId in set dom groups;
+
+    -- Final mark of submission
+    public getSubmissionMark : GroupId * MilestoneType ==> [Mark]
+    getSubmissionMark(gId, mType) ==
+        return submissions(mk_SubmissionKey(gId, mType)).finalMark
+    pre mk_SubmissionKey(gId, mType) in set dom submissions;
+
     -- =========================================================================
     -- === OBJ 6 & OBJ 7 OPERATIONS END                                      ===
     -- =========================================================================
