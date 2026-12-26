@@ -1,0 +1,171 @@
+class StudentHub
+
+types
+    -- Locked Core Identifiers
+    public StudentId = token;
+    public GroupId   = token;
+
+    -- Locked Milestone & Status Quote Types (Supports Obj 5 & Obj 7)
+    public MilestoneType    = <Proposal> | <FinalReport>;
+    public SubmissionStatus = <NotSubmitted> | <Submitted>;
+    public ApprovalStatus   = <Pending> | <Approved> | <Rejected>;
+
+    -- Locked Bounded Numeric Types (Supports Obj 4 & Obj 7)
+    public Similarity = nat
+    inv s == s <= 100;
+
+    public Mark = nat
+    inv m == m <= 100;
+
+    -- Locked Record Types
+    public Group ::
+        members : set of StudentId
+        leader  : StudentId;
+
+    public SubmissionKey ::
+        groupId   : GroupId
+        milestone : MilestoneType;
+
+    public Submission ::
+        milestone        : MilestoneType
+        submissionStatus : SubmissionStatus
+        approvalStatus   : ApprovalStatus
+        similarity       : Similarity
+        daysLate         : nat
+        rawMark          : [Mark]
+        finalMark        : [Mark];
+
+values
+    -- Locked System Threshold Constants (Supports Obj 2, Obj 4 & Obj 6)
+    public MIN_GROUP_SIZE  : nat = 4;
+    public MAX_GROUP_SIZE  : nat = 7;
+    public MAX_SIMILARITY  : nat = 30;
+    public MAX_LATE_DAYS   : nat = 7;
+    public PENALTY_PER_DAY : nat = 5;
+
+instance variables
+    -- Locked System State
+    private enrolledStudents : set of StudentId := {};
+    private groups           : map GroupId to Group := {|->};
+    private submissions      : map SubmissionKey to Submission := {|->};
+
+    -- =========================================================================
+    -- === OBJ 1 START (Mokh - Enrolment & Single-Group)         ===
+    -- =========================================================================
+    -- Obj 1a: Every member of every registered group must be enrolled.
+    inv forall gId in set dom groups &
+            groups(gId).members subset enrolledStudents;
+
+    -- Obj 1b: Pairwise disjointness - no student may belong to more than 1 group.
+    inv forall g1, g2 in set dom groups &
+            g1 <> g2 => (groups(g1).members inter groups(g2).members = {});
+    -- =========================================================================
+    -- === OBJ 1 END                                                         ===
+    -- =========================================================================
+
+    -- =========================================================================
+    -- === OBJ 2 INVARIANT START (Member 2: Group Size 4..7 & Leader Valid)  ===
+    -- =========================================================================
+    -- Member 2: Add invariant enforcing MIN_GROUP_SIZE <= card members <= MAX_GROUP_SIZE
+    --           and leader in set members for all gId in set dom groups.
+    -- =========================================================================
+    -- === OBJ 2 INVARIANT END                                               ===
+    -- =========================================================================
+
+functions
+    -- =========================================================================
+    -- === OBJ 1 HELPER FUNCTION (Mokh)                         ===
+    -- =========================================================================
+    -- Obj 1 Helper: Returns true if a student is already assigned to any group.
+    public isInAnyGroup : StudentId * map GroupId to Group -> bool
+    isInAnyGroup(sId, gMap) ==
+        exists gId in set dom gMap & sId in set gMap(gId).members;
+
+    -- =========================================================================
+    -- === OBJ 3 FUNCTION START (Member 3: Leader-Exclusive Control)         ===
+    -- =========================================================================
+    -- Member 3: Add pure helper function (e.g., isGroupLeader) to verify
+    --           that callerId = gMap(gId).leader.
+    -- =========================================================================
+    -- === OBJ 3 FUNCTION END                                                ===
+    -- =========================================================================
+
+    -- =========================================================================
+    -- === OBJ 6 FUNCTION START (Member 6: Late Penalty Calculation)         ===
+    -- =========================================================================
+    -- Member 6: Add pure function calcFinalMark(rawMark, daysLate) returning
+    --           max(0, rawMark - PENALTY_PER_DAY * daysLate).
+    -- =========================================================================
+    -- === OBJ 6 FUNCTION END                                                ===
+    -- =========================================================================
+
+operations
+    -- Constructor: Initializes an empty StudentHub system
+    public StudentHub : () ==> StudentHub
+    StudentHub() ==
+    (
+        enrolledStudents := {};
+        groups := {|->};
+        submissions := {|->}
+    );
+
+    -- =========================================================================
+    -- === OBJ 1 OPERATIONS START (Mokh)                        ===
+    -- =========================================================================
+    -- Obj 1: Enrol a new student into the course.
+    public enrolStudent : StudentId ==> ()
+    enrolStudent(sId) ==
+        enrolledStudents := enrolledStudents union {sId}
+    pre sId not in set enrolledStudents
+    post enrolledStudents = enrolledStudents~ union {sId};
+
+    -- Obj 1 Query: Return the set of all enrolled students.
+    public getEnrolledStudents : () ==> set of StudentId
+    getEnrolledStudents() ==
+        return enrolledStudents;
+    -- =========================================================================
+    -- === OBJ 1 OPERATIONS END                                              ===
+    -- =========================================================================
+
+    -- =========================================================================
+    -- === OBJ 2 OPERATIONS START (Member 2: Group Size & Leader Validity)   ===
+    -- =========================================================================
+    -- Member 2: Implement createGroup, addMember, and removeMember with
+    --           explicit pre/post conditions (use isInAnyGroup for Obj 1).
+    -- =========================================================================
+    -- === OBJ 2 OPERATIONS END                                              ===
+    -- =========================================================================
+
+    -- =========================================================================
+    -- === OBJ 3 & OBJ 4 OPERATIONS START (Member 3 & Member 4: Proposal)    ===
+    -- =========================================================================
+    -- Member 3 (Obj 3): Enforce leader-only precondition (callerId = leader).
+    -- Member 4 (Obj 4): Implement submitProposal enforcing similarity <= MAX_SIMILARITY
+    --                   and daysLate <= MAX_LATE_DAYS (coordinate with Obj 6).
+    -- =========================================================================
+    -- === OBJ 3 & OBJ 4 OPERATIONS END                                      ===
+    -- =========================================================================
+
+    -- =========================================================================
+    -- === OBJ 5 OPERATIONS START (Member 5: Sequential Milestone Approval)  ===
+    -- =========================================================================
+    -- Member 5: Implement approveProposal (sets approvalStatus to <Approved>
+    --           or <Rejected>) and submitFinalReport (requires Proposal
+    --           approvalStatus = <Approved>, leader check, similarity <= 30,
+    --           daysLate <= 7).
+    -- =========================================================================
+    -- === OBJ 5 OPERATIONS END                                              ===
+    -- =========================================================================
+
+    -- =========================================================================
+    -- === OBJ 6 & OBJ 7 OPERATIONS START (Member 6 & Member 7: Grading)     ===
+    -- =========================================================================
+    -- Member 6 (Obj 6): Ensure daysLate <= MAX_LATE_DAYS & apply calcFinalMark.
+    -- Member 7 (Obj 7): Implement recordGrade (requires submissionStatus = <Submitted>,
+    --                   stores rawMark & finalMark in 0..100) + query operations
+    --                   (getGroupDetails, getSubmissionMark).
+    -- =========================================================================
+    -- === OBJ 6 & OBJ 7 OPERATIONS END                                      ===
+    -- =========================================================================
+
+end StudentHub
