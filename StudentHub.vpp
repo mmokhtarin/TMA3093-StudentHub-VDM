@@ -111,8 +111,37 @@ functions
     -- =========================================================================
     -- === OBJ 6 FUNCTION START (Member 6: Late Penalty Calculation)         ===
     -- =========================================================================
-    -- Member 6: Add pure function calcFinalMark(rawMark, daysLate) returning
-    --           max(0, rawMark - PENALTY_PER_DAY * daysLate).
+    -- Obj 6a: Returns true if the submission is on time (0 days late) or
+    --         still inside the MAX_LATE_DAYS (7) grace period.
+    public isWithinCutOff : nat -> bool
+    isWithinCutOff(daysLate) ==
+        daysLate <= MAX_LATE_DAYS;
+
+    -- Obj 6b: Total marks to deduct, e.g. 3 days late = 15 marks.
+    --         The post condition states that the deduction is never more
+    --         than the penalty for 7 days (35 marks).
+    public calcPenalty : nat -> nat
+    calcPenalty(daysLate) ==
+        daysLate * PENALTY_PER_DAY
+    pre isWithinCutOff(daysLate)
+    post RESULT <= MAX_LATE_DAYS * PENALTY_PER_DAY;
+
+    -- Obj 6b & 6c: Final mark after the late penalty. If the penalty is
+    --         equal to or more than the raw mark, the result is 0, so the
+    --         final mark can never be negative.
+    public calcFinalMark : Mark * nat -> Mark
+    calcFinalMark(rawMark, daysLate) ==
+        let penalty = calcPenalty(daysLate) in
+            if penalty >= rawMark
+            then 0
+            else rawMark - penalty
+    -- Obj 6a: There is no final mark for work past the 7-day cut-off.
+    pre isWithinCutOff(daysLate)
+    -- The final mark is never above the raw mark, on-time work loses
+    -- nothing, and a mark above 0 has had the exact penalty deducted.
+    post RESULT <= rawMark and
+         (daysLate = 0 => RESULT = rawMark) and
+         (RESULT > 0 => RESULT = rawMark - daysLate * PENALTY_PER_DAY);
     -- =========================================================================
     -- === OBJ 6 FUNCTION END                                                ===
     -- =========================================================================
