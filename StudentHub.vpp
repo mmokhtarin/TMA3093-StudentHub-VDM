@@ -245,8 +245,44 @@ operations
         return isGroupLeader(callerId, gId, groups)
     post RESULT = isGroupLeader(callerId, gId, groups);
 
-    -- Member 4 (Obj 4): Implement submitProposal enforcing similarity <= MAX_SIMILARITY
-    --                   and daysLate <= MAX_LATE_DAYS (coordinate with Obj 6).
+    -- =========================================================================
+    -- === OBJ 4 OPERATION START (Ipan - Plagiarism Threshold <= 30%)        ===
+    -- =========================================================================
+    -- Evaluation/Comment (Obj 4):
+    --   Uses the locked `Similarity` type (0..100) and `MAX_SIMILARITY` (30)
+    --   constant to enforce the plagiarism threshold on proposal submissions.
+    --   The pre-condition checks `sim <= MAX_SIMILARITY`, rejecting any proposal
+    --   with similarity > 30%. It also enforces Obj 3 (leader-only access via
+    --   `isGroupLeader`) and Obj 6 (`isWithinCutOff(lateDays)` / <= 7 days late),
+    --   and prevents duplicate submissions for the same group.
+    public submitProposal : GroupId * StudentId * Similarity * nat ==> ()
+    submitProposal(gId, callerId, sim, lateDays) ==
+        submissions := submissions munion {mk_SubmissionKey(gId, <Proposal>) |->
+            mk_Submission(
+                <Proposal>,
+                <Submitted>,
+                <Pending>, -- Submitted proposal starts off Pending approval (Obj 5)
+                sim,       -- Obj 4: Stored plagiarism similarity (<= 30)
+                lateDays,  -- Obj 6: Stored days late (<= 7)
+                nil,       -- Obj 7: Not graded yet
+                nil        -- Obj 7: Not graded yet
+            )}
+    pre isGroupLeader(callerId, gId, groups) and                         -- Obj 3: Leader-only check
+        sim <= MAX_SIMILARITY and                                        -- Obj 4: Plagiarism <= 30%
+        isWithinCutOff(lateDays) and                                     -- Obj 6: daysLate <= 7
+        mk_SubmissionKey(gId, <Proposal>) not in set dom submissions     -- No duplicate proposal
+    post let sKey = mk_SubmissionKey(gId, <Proposal>) in
+            sKey in set dom submissions and
+            submissions(sKey).milestone = <Proposal> and
+            submissions(sKey).submissionStatus = <Submitted> and
+            submissions(sKey).approvalStatus = <Pending> and
+            submissions(sKey).similarity = sim and
+            submissions(sKey).daysLate = lateDays and
+            submissions(sKey).rawMark = nil and
+            submissions(sKey).finalMark = nil and
+            dom submissions = dom submissions~ union {sKey} and
+            {sKey} <-: submissions = {sKey} <-: submissions~;
+
     -- =========================================================================
     -- === OBJ 3 & OBJ 4 OPERATIONS END                                      ===
     -- =========================================================================
