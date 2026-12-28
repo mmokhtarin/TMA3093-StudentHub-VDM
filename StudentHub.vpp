@@ -1,7 +1,13 @@
+-- TMA3093 Formal Methods (Semester 1, 2026/2027) - Assignment 2 (Part II)
+-- Project : StudentHub Group Assignment Submission & Grading System
+-- Group   : Group 7
+-- Lecturer: Associate Professor Dr. Edwin ak Mit
+-- Tool    : VDM++ Toolbox Lite v8.0
+
 class StudentHub
 
 types
-    -- Locked Core Identifiers
+    -- Locked Core Identifiers (Obj 1)
     public StudentId = token;
     public GroupId   = token;
 
@@ -11,9 +17,11 @@ types
     public ApprovalStatus   = <Pending> | <Approved> | <Rejected>;
 
     -- Locked Bounded Numeric Types (Supports Obj 4 & Obj 7)
+    -- Obj 4: Plagiarism similarity percentage strictly bounded within 0..100
     public Similarity = nat
     inv s == s <= 100;
 
+    -- Obj 7: Raw and final marks strictly bounded within the valid 0..100 scale
     public Mark = nat
     inv m == m <= 100;
 
@@ -37,51 +45,67 @@ types
 
 values
     -- Locked System Threshold Constants (Supports Obj 2, Obj 4 & Obj 6)
-    public MIN_GROUP_SIZE  : nat = 4;
-    public MAX_GROUP_SIZE  : nat = 7;
-    public MAX_SIMILARITY  : nat = 30;
-    public MAX_LATE_DAYS   : nat = 7;
-    public PENALTY_PER_DAY : nat = 5;
+    public MIN_GROUP_SIZE  : nat = 4;   -- Obj 2: Minimum members per group
+    public MAX_GROUP_SIZE  : nat = 7;   -- Obj 2: Maximum members per group
+    public MAX_SIMILARITY  : nat = 30;  -- Obj 4: Maximum allowed plagiarism (%)
+    public MAX_LATE_DAYS   : nat = 7;   -- Obj 6: Maximum late grace period (days)
+    public PENALTY_PER_DAY : nat = 5;   -- Obj 6: Fixed deduction per late day
 
 instance variables
-    -- Locked System State
+    -- Locked System State (Obj 1 - MUHAMMAD MOKHTARIN BIN DAWARI_105256)
     private enrolledStudents : set of StudentId := {};
     private groups           : map GroupId to Group := {|->};
     private submissions      : map SubmissionKey to Submission := {|->};
 
     -- =========================================================================
-    -- === OBJ 1 START (Mokh - Enrolment & Single-Group)         ===
+    -- OBJ 1 INVARIANTS (Mokhtarin_105256 - Course Enrolment & Single-Group)
     -- =========================================================================
-    -- Obj 1a: Every member of every registered group must be enrolled.
+    -- Obj 1a: Every member of every registered group must be officially enrolled.
     inv forall gId in set dom groups &
             groups(gId).members subset enrolledStudents;
 
-    -- Obj 1b: Pairwise disjointness - no student may belong to more than 1 group.
+    -- Obj 1b: Pairwise disjointness - no enrolled student may belong to more
+    --         than one (1) group at any given time.
     inv forall g1, g2 in set dom groups &
             g1 <> g2 => (groups(g1).members inter groups(g2).members = {});
-    -- =========================================================================
-    -- === OBJ 1 END                                                         ===
-    -- =========================================================================
 
     -- =========================================================================
-    -- === OBJ 2 INVARIANT START (Member 2: Group Size 4..7 & Leader Valid)  ===
+    -- OBJ 2 INVARIANT (Fernandez_104184 - Group Size 4..7 & Leader Validity)
     -- =========================================================================
-    --Obj 2a: Every registered group must have between MIN_GROUP_SIZE (4) and
-    --        MAX_GROUP_SIZE (7) members inclusive.
-    --Obj 2b: The designated leader must be a current member of the group.
-    --        Since the Group record stores a single StudentId for 'leader',
-    --        this guarantees exactly one current member is the group leader.
+    -- Obj 2a: Every registered group has between MIN_GROUP_SIZE (4) and
+    --         MAX_GROUP_SIZE (7) members inclusive.
+    -- Obj 2b: The designated leader must be a current member of that group.
+    --         Because Group stores a single StudentId for 'leader', exactly
+    --         one current member is assigned as the Group Leader.
     inv forall gId in set dom groups &
             card groups(gId).members >= MIN_GROUP_SIZE and
             card groups(gId).members <= MAX_GROUP_SIZE and
             groups(gId).leader in set groups(gId).members;
+
     -- =========================================================================
-    -- === OBJ 2 INVARIANT END                                               ===
+    -- OBJ 4, OBJ 6 & OBJ 7 SUBMISSION INVARIANTS (Irfan, Luqman, Danial)
     -- =========================================================================
+    -- Obj 4 & Obj 6: Every stored submission belongs to a registered group,
+    --                matches its key milestone, never exceeds MAX_SIMILARITY
+    --                (30%) and never exceeds MAX_LATE_DAYS (7).
+    inv forall k in set dom submissions &
+            k.groupId in set dom groups and
+            submissions(k).milestone = k.milestone and
+            submissions(k).similarity <= MAX_SIMILARITY and
+            submissions(k).daysLate <= MAX_LATE_DAYS;
+
+    -- Obj 7: Grading integrity - rawMark and finalMark are either both nil
+    --        (ungraded) or both recorded. Whenever a grade is recorded, the
+    --        submission status must be <Submitted> and finalMark <= rawMark.
+    inv forall k in set dom submissions &
+            (submissions(k).rawMark = nil <=> submissions(k).finalMark = nil) and
+            (submissions(k).finalMark <> nil =>
+                submissions(k).submissionStatus = <Submitted> and
+                submissions(k).finalMark <= submissions(k).rawMark);
 
 functions
     -- =========================================================================
-    -- === OBJ 1 HELPER FUNCTION (Mokh)                         ===
+    -- OBJ 1 HELPER FUNCTION (Mokhtarin_105256 - Enrolment & Single-Group)
     -- =========================================================================
     -- Obj 1 Helper: Returns true if a student is already assigned to any group.
     public isInAnyGroup : StudentId * map GroupId to Group -> bool
@@ -89,65 +113,50 @@ functions
         exists gId in set dom gMap & sId in set gMap(gId).members;
 
     -- =========================================================================
-    -- === OBJ 3 FUNCTION START (Shafifi - Leader-Exclusive Control)         ===
+    -- OBJ 3 HELPER FUNCTION (Shafifi_105281 - Leader-Exclusive Control)
     -- =========================================================================
-    -- Obj 3: Leader authorisation check, shared by every submission operation.
+    -- Obj 3: Leader authorisation check shared by all submission operations.
     --   Returns true ONLY when:
     --     (a) gId is a registered group (gId in set dom gMap), AND
-    --     (b) callerId is that group's one designated leader.
-    --   So it returns false for:
-    --     - a regular member of the group (in members, but not the leader)
-    --     - an external student (not in the group at all)
-    --     - a group that is not registered
-    --   The dom check comes first, so gMap(gId) is never applied to an
-    --   unknown group (the function is total and safe to use in any pre).
+    --     (b) callerId is that group's single designated leader.
+    --   Returns false for regular group members, external students or
+    --   unregistered groups. Checking dom first keeps the function safe.
     public isGroupLeader : StudentId * GroupId * map GroupId to Group -> bool
     isGroupLeader(callerId, gId, gMap) ==
         gId in set dom gMap and gMap(gId).leader = callerId;
-    -- =========================================================================
-    -- === OBJ 3 FUNCTION END                                                ===
-    -- =========================================================================
 
     -- =========================================================================
-    -- === OBJ 6 FUNCTION START (Member 6: Late Penalty Calculation)         ===
+    -- OBJ 6 PURE FUNCTIONS (Luqman_104809 - Late Penalty & 7-Day Cut-Off)
     -- =========================================================================
     -- Obj 6a: Returns true if the submission is on time (0 days late) or
-    --         still inside the MAX_LATE_DAYS (7) grace period.
+    --         within the MAX_LATE_DAYS (7) grace period.
     public isWithinCutOff : nat -> bool
     isWithinCutOff(daysLate) ==
         daysLate <= MAX_LATE_DAYS;
 
-    -- Obj 6b: Total marks to deduct, e.g. 3 days late = 15 marks.
-    --         The post condition states that the deduction is never more
-    --         than the penalty for 7 days (35 marks).
+    -- Obj 6b: Calculates the total late penalty (5 marks per late day).
+    --         The deduction never exceeds 7 * 5 = 35 marks.
     public calcPenalty : nat -> nat
     calcPenalty(daysLate) ==
         daysLate * PENALTY_PER_DAY
     pre isWithinCutOff(daysLate)
     post RESULT <= MAX_LATE_DAYS * PENALTY_PER_DAY;
 
-    -- Obj 6b & 6c: Final mark after the late penalty. If the penalty is
-    --         equal to or more than the raw mark, the result is 0, so the
-    --         final mark can never be negative.
+    -- Obj 6b & 6c: Calculates the final awarded mark after applying the late
+    --              penalty. Floored at 0 so the final mark never drops below 0.
     public calcFinalMark : Mark * nat -> Mark
     calcFinalMark(rawMark, daysLate) ==
         let penalty = calcPenalty(daysLate) in
             if penalty >= rawMark
             then 0
             else rawMark - penalty
-    -- Obj 6a: There is no final mark for work past the 7-day cut-off.
     pre isWithinCutOff(daysLate)
-    -- The final mark is never above the raw mark, on-time work loses
-    -- nothing, and a mark above 0 has had the exact penalty deducted.
     post RESULT <= rawMark and
          (daysLate = 0 => RESULT = rawMark) and
          (RESULT > 0 => RESULT = rawMark - daysLate * PENALTY_PER_DAY);
-    -- =========================================================================
-    -- === OBJ 6 FUNCTION END                                                ===
-    -- =========================================================================
 
 operations
-    -- Constructor: Initializes an empty StudentHub system
+    -- Constructor: Initialises an empty StudentHub system (Obj 1 - Mokhtarin_105256)
     public StudentHub : () ==> StudentHub
     StudentHub() ==
     (
@@ -157,7 +166,7 @@ operations
     );
 
     -- =========================================================================
-    -- === OBJ 1 OPERATIONS START (Mokh)                        ===
+    -- OBJ 1 OPERATIONS (Mokhtarin_105256 - Course Enrolment & Single-Group)
     -- =========================================================================
     -- Obj 1: Enrol a new student into the course.
     public enrolStudent : StudentId ==> ()
@@ -170,15 +179,12 @@ operations
     public getEnrolledStudents : () ==> set of StudentId
     getEnrolledStudents() ==
         return enrolledStudents;
-    -- =========================================================================
-    -- === OBJ 1 OPERATIONS END                                              ===
-    -- =========================================================================
 
     -- =========================================================================
-    -- === OBJ 2 OPERATIONS START (Member 2: Group Size & Leader Validity)   ===
+    -- OBJ 2 OPERATIONS (Fernandez_104184 - Group Size & Leader Validity)
     -- =========================================================================
-    -- Obj 2: Register a new group while enforcing size (4..7), valid leader
-    --        membership, and Obj 1 enrolment/disjointness rules.
+    -- Obj 2: Register a new group enforcing size (4..7), valid leader
+    --        membership and Obj 1 enrolment/disjointness rules.
     public createGroup : GroupId * set of StudentId * StudentId ==> ()
     createGroup(gId, members, leader) ==
         groups := groups munion {gId |-> mk_Group(members, leader)}
@@ -219,58 +225,36 @@ operations
          groups(gId).leader = groups~(gId).leader and
          dom groups = dom groups~ and
          {gId} <-: groups = {gId} <-: groups~;
-    -- =========================================================================
-    -- === OBJ 2 OPERATIONS END                                              ===
-    -- =========================================================================
 
     -- =========================================================================
-    -- === OBJ 3 & OBJ 4 OPERATIONS START (Member 3 & Member 4: Proposal)    ===
+    -- OBJ 3 & OBJ 4 OPERATIONS (Shafifi & Irfan - Leader & Plagiarism)
     -- =========================================================================
-    -- Obj 3 (Shafifi): Leader-only rule for ALL submission operations.
-    --   Every operation that uploads or overwrites a group submission
-    --   (submitProposal, submitFinalReport) takes a callerId parameter and
-    --   MUST start its pre condition with:
-    --       pre isGroupLeader(callerId, gId, groups) and ...
-    --   If the caller is not the leader, the pre condition is false and the
-    --   operation cannot run, so regular members and external students can
-    --   never upload or overwrite group files.
-
-    -- Obj 3: Query operation to check a caller's submission rights directly
-    --   in the VDM++ Toolbox interpreter, e.g.
-    --       print hub.checkLeaderAccess(mk_token("S1"), mk_token("G1"))
-    --   true  = caller is the leader of a registered group (may submit)
-    --   false = regular member, external student or unknown group (blocked)
+    -- Obj 3 (Shafifi): Query operation to verify a caller's leader submission
+    --   rights directly in the VDM++ Toolbox interpreter.
     public checkLeaderAccess : StudentId * GroupId ==> bool
     checkLeaderAccess(callerId, gId) ==
         return isGroupLeader(callerId, gId, groups)
     post RESULT = isGroupLeader(callerId, gId, groups);
 
-    -- =========================================================================
-    -- === OBJ 4 OPERATION START (Ipan - Plagiarism Threshold <= 30%)        ===
-    -- =========================================================================
-    -- Evaluation/Comment (Obj 4):
-    --   Uses the locked `Similarity` type (0..100) and `MAX_SIMILARITY` (30)
-    --   constant to enforce the plagiarism threshold on proposal submissions.
-    --   The pre-condition checks `sim <= MAX_SIMILARITY`, rejecting any proposal
-    --   with similarity > 30%. It also enforces Obj 3 (leader-only access via
-    --   `isGroupLeader`) and Obj 6 (`isWithinCutOff(lateDays)` / <= 7 days late),
-    --   and prevents duplicate submissions for the same group.
+    -- Obj 4 (Irfan): Submit a group's Proposal.
+    --   Enforces Obj 3 (leader-only via isGroupLeader), Obj 4 (similarity <= 30%),
+    --   Obj 6 (daysLate <= 7 via isWithinCutOff) and prevents duplicate proposals.
     public submitProposal : GroupId * StudentId * Similarity * nat ==> ()
     submitProposal(gId, callerId, sim, lateDays) ==
         submissions := submissions munion {mk_SubmissionKey(gId, <Proposal>) |->
             mk_Submission(
                 <Proposal>,
                 <Submitted>,
-                <Pending>, -- Submitted proposal starts off Pending approval (Obj 5)
+                <Pending>, -- Obj 5: Starts as Pending instructor approval
                 sim,       -- Obj 4: Stored plagiarism similarity (<= 30)
                 lateDays,  -- Obj 6: Stored days late (<= 7)
                 nil,       -- Obj 7: Not graded yet
                 nil        -- Obj 7: Not graded yet
             )}
-    pre isGroupLeader(callerId, gId, groups) and                         -- Obj 3: Leader-only check
-        sim <= MAX_SIMILARITY and                                        -- Obj 4: Plagiarism <= 30%
-        isWithinCutOff(lateDays) and                                     -- Obj 6: daysLate <= 7
-        mk_SubmissionKey(gId, <Proposal>) not in set dom submissions     -- No duplicate proposal
+    pre isGroupLeader(callerId, gId, groups) and                     -- Obj 3
+        sim <= MAX_SIMILARITY and                                    -- Obj 4
+        isWithinCutOff(lateDays) and                                 -- Obj 6
+        mk_SubmissionKey(gId, <Proposal>) not in set dom submissions -- No duplicate
     post let sKey = mk_SubmissionKey(gId, <Proposal>) in
             sKey in set dom submissions and
             submissions(sKey).milestone = <Proposal> and
@@ -284,47 +268,45 @@ operations
             {sKey} <-: submissions = {sKey} <-: submissions~;
 
     -- =========================================================================
-    -- === OBJ 3 & OBJ 4 OPERATIONS END                                      ===
+    -- OBJ 5 OPERATIONS (Damia_102833 - Sequential Milestone Approval)
     -- =========================================================================
-
-        -- =========================================================================
-    -- === OBJ 5 OPERATIONS START (DAMIA)                                    ===
-    -- =========================================================================
-    
-    -- Obj 5: Operation for an instructor to approve or reject a submitted proposal.
-    -- Updates the proposal's approval status in the submissions map.
-    public approveProposal(gId : GroupId, status : ApprovalStatus) ==
+    -- Obj 5: Instructor records a definitive decision (<Approved> or <Rejected>)
+    --        for a group's submitted Proposal.
+    public approveProposal : GroupId * ApprovalStatus ==> ()
+    approveProposal(gId, status) ==
         submissions(mk_SubmissionKey(gId, <Proposal>)) := mu(
             submissions(mk_SubmissionKey(gId, <Proposal>)),
             approvalStatus |-> status
         )
     pre mk_SubmissionKey(gId, <Proposal>) in set dom submissions and
-        status <> <Pending> -- The status change must be definitive (Approved or Rejected)
+        status <> <Pending>
     post let sKey = mk_SubmissionKey(gId, <Proposal>) in
             submissions(sKey).approvalStatus = status and
             dom submissions = dom submissions~ and
             {sKey} <-: submissions = {sKey} <-: submissions~;
 
-    -- Obj 5: Gated operation for submitting the Final Report.
-    -- Restricts submission to group leaders, requires an approved proposal and checks thresholds.
-    public submitFinalReport(gId : GroupId, callerId : StudentId, sim : Similarity, lateDays : nat) ==
-        submissions := submissions munion {mk_SubmissionKey(gId, <FinalReport>) |-> 
+    -- Obj 5: Gated operation for submitting the FinalReport.
+    --   Blocks submission unless the group's Proposal is recorded as <Approved>.
+    --   Also enforces Obj 3 (leader-only), Obj 4 (similarity <= 30%) and
+    --   Obj 6 (daysLate <= 7).
+    public submitFinalReport : GroupId * StudentId * Similarity * nat ==> ()
+    submitFinalReport(gId, callerId, sim, lateDays) ==
+        submissions := submissions munion {mk_SubmissionKey(gId, <FinalReport>) |->
             mk_Submission(
                 <FinalReport>,
                 <Submitted>,
-                <Pending>, -- Submitted report starts off with Pending approval status
-                sim,
-                lateDays,
-                nil,       -- Not graded yet
-                nil        -- Not graded yet
+                <Pending>, -- Starts as Pending approval
+                sim,       -- Obj 4: Stored plagiarism similarity (<= 30)
+                lateDays,  -- Obj 6: Stored days late (<= 7)
+                nil,       -- Obj 7: Not graded yet
+                nil        -- Obj 7: Not graded yet
             )}
-    pre gId in set dom groups and
-        groups(gId).leader = callerId and                       -- Enforce leader-only control
-        mk_SubmissionKey(gId, <Proposal>) in set dom submissions and
-        submissions(mk_SubmissionKey(gId, <Proposal>)).approvalStatus = <Approved> and -- The Crucial Gate!
-        sim <= MAX_SIMILARITY and                               -- Enforce max similarity limit (30)
-        lateDays <= MAX_LATE_DAYS and                           -- Enforce max allowed late days (7)
-        mk_SubmissionKey(gId, <FinalReport>) not in set dom submissions -- Prevent duplicate submissions
+    pre isGroupLeader(callerId, gId, groups) and                                    -- Obj 3
+        mk_SubmissionKey(gId, <Proposal>) in set dom submissions and                -- Obj 5
+        submissions(mk_SubmissionKey(gId, <Proposal>)).approvalStatus = <Approved> and -- Obj 5 gate
+        sim <= MAX_SIMILARITY and                                                   -- Obj 4
+        isWithinCutOff(lateDays) and                                                -- Obj 6
+        mk_SubmissionKey(gId, <FinalReport>) not in set dom submissions             -- No duplicate
     post let sKey = mk_SubmissionKey(gId, <FinalReport>) in
             sKey in set dom submissions and
             submissions(sKey).milestone = <FinalReport> and
@@ -335,30 +317,14 @@ operations
             submissions(sKey).rawMark = nil and
             submissions(sKey).finalMark = nil and
             dom submissions = dom submissions~ union {sKey} and
-            {sKey} <-: submissions = submissions~;
+            {sKey} <-: submissions = {sKey} <-: submissions~;
 
     -- =========================================================================
-    -- === OBJ 5 OPERATIONS END                                              ===
+    -- OBJ 6 & OBJ 7 OPERATIONS (Luqman & Danial - Grading & Queries)
     -- =========================================================================
-
-
-    -- =========================================================================
-    -- === OBJ 6 & OBJ 7 OPERATIONS START (Member 6 & Member 7: Grading)     ===
-    -- =========================================================================
-    -- Member 6 (Obj 6): Ensure daysLate <= MAX_LATE_DAYS & apply calcFinalMark.
-    -- Member 7 (Obj 7): Implement recordGrade (requires submissionStatus = <Submitted>,
-    --                   stores rawMark & finalMark in 0..100) + query operations
-    --                   (getGroupDetails, getSubmissionMark).
-
-instance variables
-    -- Obj 7 
-    inv forall k in set dom submissions &
-            (submissions(k).rawMark = nil <=> submissions(k).finalMark = nil) and
-            (submissions(k).finalMark <> nil =>
-                submissions(k).submissionStatus = <Submitted> and
-                submissions(k).finalMark <= submissions(k).rawMark);
-
-operations
+    -- Obj 7 (Danial) & Obj 6 (Luqman): Record a raw mark (0..100 via Mark type)
+    --   for a submitted milestone and automatically compute finalMark using
+    --   calcFinalMark. Prevents grading any milestone not marked <Submitted>.
     public recordGrade : GroupId * MilestoneType * Mark ==> ()
     recordGrade(gId, mType, raw) ==
         let sKey = mk_SubmissionKey(gId, mType) in
@@ -366,28 +332,25 @@ operations
                 rawMark   |-> raw,
                 finalMark |-> calcFinalMark(raw, submissions(sKey).daysLate))
     pre mk_SubmissionKey(gId, mType) in set dom submissions and
-        submissions(mk_SubmissionKey(gId, mType)).submissionStatus = <Submitted> and
-        submissions(mk_SubmissionKey(gId, mType)).daysLate <= MAX_LATE_DAYS
+        submissions(mk_SubmissionKey(gId, mType)).submissionStatus = <Submitted> and -- Obj 7
+        isWithinCutOff(submissions(mk_SubmissionKey(gId, mType)).daysLate)           -- Obj 6
     post let sKey = mk_SubmissionKey(gId, mType) in
             submissions(sKey).rawMark = raw and
             submissions(sKey).finalMark = calcFinalMark(raw, submissions(sKey).daysLate) and
             dom submissions = dom submissions~ and
             {sKey} <-: submissions = {sKey} <-: submissions~;
 
-    -- Group detail
+    -- Obj 7 Query (Danial): Retrieve a registered group's members and leader.
     public getGroupDetails : GroupId ==> Group
     getGroupDetails(gId) ==
         return groups(gId)
     pre gId in set dom groups;
 
-    -- Final mark of submission
+    -- Obj 7 Query (Danial): Retrieve the final awarded mark (0..100 or nil if
+    --                      ungraded) for a group's milestone submission.
     public getSubmissionMark : GroupId * MilestoneType ==> [Mark]
     getSubmissionMark(gId, mType) ==
         return submissions(mk_SubmissionKey(gId, mType)).finalMark
     pre mk_SubmissionKey(gId, mType) in set dom submissions;
-
-    -- =========================================================================
-    -- === OBJ 6 & OBJ 7 OPERATIONS END                                      ===
-    -- =========================================================================
 
 end StudentHub
